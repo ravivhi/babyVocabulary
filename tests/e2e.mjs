@@ -245,6 +245,47 @@ for (const [name, w, h, mobile] of DEVICES) {
   await page.close();
 }
 
+// ---------- 4. native Android app (Capacitor) ----------
+// No emulator here: a fake Capacitor bridge records what the app asks the native plugins to do.
+console.log('native app');
+{
+  const page = await newPage(390, 844, true);
+  await page.evaluateOnNewDocument(() => {
+    const calls = window.__calls = [];
+    const rec = (name, ret) => (...a) => { calls.push([name, ...a]); return Promise.resolve(ret); };
+    let back = null;
+    window.__back = () => back && back();
+    window.Capacitor = { isNativePlatform: () => true, Plugins: {
+      TextToSpeech: { speak: rec('speak'), stop: rec('stop') },
+      Share: { share: rec('share') },
+      Clipboard: { write: rec('copy') },
+      App: { addListener: (ev, cb) => { if (ev === 'backButton') back = cb; return Promise.resolve({ remove() {} }); }, exitApp: rec('exit') },
+    } };
+  });
+  await startTest(page, { name: 'נועה', gender: 'f', age: '1-2', cats: ['vehicles'] });
+  await page.waitForSelector('.brk'); await page.click('#cont'); await page.waitForSelector('.choice');
+  await sleep(300);
+  let calls = await page.evaluate(() => window.__calls);
+  check(!calls.some(c => c[0] === 'speak'), 'native: nothing is spoken before the speaker is pressed');
+  await page.click('#spk'); await sleep(200);
+  calls = await page.evaluate(() => window.__calls);
+  const sp = calls.find(c => c[0] === 'speak');
+  check(sp && sp[1].lang === 'he-IL' && sp[1].text.startsWith('תַּרְאִי לִי'), 'native: the speaker uses Android text-to-speech, with vowel marks');
+  await page.evaluate(() => window.__back()); await sleep(200);
+  check(!!(await page.$('.screen.home')) && !!(await page.$('#resume')), 'native: Back during a test goes home and the test can be resumed');
+  await page.click('#resume'); await page.waitForSelector('.choice');
+  await page.click('#cbEnd'); await page.waitForSelector('.results');
+  check(!(await page.$('#print')) && !!(await page.$('#share')), 'native: no print button, share uses the Android share sheet');
+  await page.click('#copy'); await page.click('#share'); await sleep(200);
+  calls = await page.evaluate(() => window.__calls);
+  check(calls.some(c => c[0] === 'copy' && c[1].string.includes('נועה')) && calls.some(c => c[0] === 'share' && c[1].text.includes('נועה')), 'native: copy and share send the results');
+  await page.evaluate(() => window.__back()); await sleep(200);
+  await page.evaluate(() => window.__back()); await sleep(200);
+  calls = await page.evaluate(() => window.__calls);
+  check(calls.some(c => c[0] === 'exit'), 'native: Back on the home screen closes the app');
+  await page.close();
+}
+
 check(!errors.length, 'no page errors ' + errors.join(' | '));
 await browser.close();
 server.close();

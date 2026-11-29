@@ -12,6 +12,8 @@ https://ravivh.com/babyVocabulary/
 
 הכול נשמר במכשיר בלבד (localStorage / IndexedDB). אין שרת.
 
+אפליקציית אנדרואיד: אפליקציה עצמאית (Capacitor) שכל הקבצים בתוכה — עובדת בלי אינטרנט ובלי הכתובת.
+
 ## מקורות
 - שאלוני "מילים ראשונות" — HCDI-WG ו-HCDI-WS (הגרסה העברית של MacArthur-Bates CDI), אוניברסיטת תל אביב.
 - נורמות: הגרסה העברית של MB-CDI ונתוני [Wordbank](https://wordbank.stanford.edu/).

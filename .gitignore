@@ -1,10 +1,8 @@
 tests/node_modules/
 tests/shots/
-# Android build outputs and local state
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/*.apk
-android/*.aab
-android/*.idsig
+# Native app (Capacitor): installed packages, the bundled copy of the site, build outputs
+node_modules/
+www/
+android/app/release/
+*.apk
+*.aab

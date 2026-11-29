@@ -1,7 +1,8 @@
 # Publishes the vocabulary questionnaire web app with this repo's own GitHub Pages:
 #   https://ravivh.com/babyVocabulary/
 # (ravivh.com is the custom domain of ravivhi/ravivhi.github.io, so every repo's Pages site
-# is served at ravivh.com/<repo>/.) tests/, tools/ and android/ are left out of the published site.
+# is served at ravivh.com/<repo>/.) tests/, tools/ and the native Android app (android/, node_modules/, www/,
+# package.json, capacitor.config.json) are left out of the published site.
 name: Publish to ravivh.com/babyVocabulary
 
 on:
@@ -11,6 +12,8 @@ on:
       - 'tests/**'
       - 'tools/**'
       - 'android/**'
+      - 'package*.json'
+      - 'capacitor.config.json'
       - '**/*.md'
       - '.gitignore'
   workflow_dispatch:
@@ -32,8 +35,9 @@ jobs:
       - name: Collect the site (no tests, tools, android project or repo files)
         run: |
           mkdir _site
-          rsync -a --exclude '.git/' --exclude '.github/' --exclude 'tests/' --exclude 'tools/' --exclude 'android/' \
-            --exclude '_site/' --exclude '.gitignore' --exclude '*.md' ./ _site/
+          rsync -a --exclude '.git/' --exclude '.github/' --exclude 'tests/' --exclude 'tools/' --exclude 'android/' --exclude 'node_modules/' --exclude 'www/' \
+            --exclude '_site/' --exclude '.gitignore' --exclude '.npmrc' --exclude '*.md' \
+            --exclude 'package*.json' --exclude 'capacitor.config.json' ./ _site/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
 

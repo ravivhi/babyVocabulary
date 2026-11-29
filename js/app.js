@@ -83,7 +83,28 @@ function voiced(text) {
   for (const [a, b] of NIQQUD) if (text.startsWith(a)) return b + text.slice(a.length);
   return text;
 }
+// In the Android app (Capacitor) the WebView has no speechSynthesis: use the native text-to-speech plugin.
+const NATIVE = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor.Plugins : null;
+// Android back button: from any screen back to the home screen (a test in progress is saved and can be resumed);
+// on the home screen it closes the app.
+if (NATIVE && NATIVE.App) {
+  NATIVE.App.addListener('backButton', () => {
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch { /* no web speech */ }
+    if (NATIVE.TextToSpeech) NATIVE.TextToSpeech.stop().catch(() => {});
+    if (document.querySelector('.screen.home')) NATIVE.App.exitApp(); else home();
+  });
+}
+async function copyText(text) {
+  if (NATIVE && NATIVE.Clipboard) return NATIVE.Clipboard.write({ string: text });
+  return navigator.clipboard.writeText(text);
+}
 function speak(text) {
+  if (NATIVE && NATIVE.TextToSpeech) {
+    const t = voiced(text.replace(/\?$/, ''));
+    NATIVE.TextToSpeech.stop().catch(() => {}).then(() => NATIVE.TextToSpeech.speak({ text: t, lang: 'he-IL', rate: 0.9 }))
+      .catch(() => { if (!warnedVoice) { warnedVoice = true; toast('אין במכשיר קול בעברית — יש להקריא את ההוראה'); } });
+    return;
+  }
   if (!('speechSynthesis' in window)) return;
   if (!heVoice) {
     pickVoice();
@@ -585,8 +606,8 @@ function results(s) {
       <div class="score"><span class="num">${ok}/${ok + bad}</span><span>הצליח (${pct}%)</span></div>
       <div class="actions noprint">
         <button class="chip" id="copy">📋 העתקה</button>
-        <button class="chip" id="print">🖨️ הדפסה / PDF</button>
-        ${navigator.share ? '<button class="chip" id="share">📤 שיתוף</button>' : ''}
+        ${NATIVE ? '' : '<button class="chip" id="print">🖨️ הדפסה / PDF</button>'}
+        ${navigator.share || (NATIVE && NATIVE.Share) ? '<button class="chip" id="share">📤 שיתוף</button>' : ''}
       </div>
       <div id="norms"></div>
       ${cats.filter(c => c.ok.length + c.bad.length + c.skip.length).map(c => `
@@ -606,11 +627,14 @@ function results(s) {
     </section>`;
   $('#home').onclick = home;
   normsSection(s);
-  $('#print').onclick = () => window.print();
+  if ($('#print')) $('#print').onclick = () => window.print();
   $('#copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(resultsText(s)); toast('הסיכום הועתק'); } catch { toast('ההעתקה נכשלה'); }
+    try { await copyText(resultsText(s)); toast('הסיכום הועתק'); } catch { toast('ההעתקה נכשלה'); }
   };
-  if ($('#share')) $('#share').onclick = () => navigator.share({ title: `שאלון אוצר מילים — ${s.name}`, text: resultsText(s) }).catch(() => {});
+  if ($('#share')) $('#share').onclick = () => {
+    const data = { title: `שאלון אוצר מילים — ${s.name}`, text: resultsText(s) };
+    (NATIVE && NATIVE.Share ? NATIVE.Share.share(data) : navigator.share(data)).catch(() => {});
+  };
   document.querySelectorAll('.rcat.manual').forEach(el => {
     const c = cats.find(x => x.id === el.dataset.c);
     el.querySelectorAll('.mw').forEach(b => b.onclick = () => {

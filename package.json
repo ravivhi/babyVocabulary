@@ -1,0 +1,20 @@
+{
+  "name": "babyvocabulary",
+  "private": true,
+  "description": "שאלון אוצר מילים — native Android app (Capacitor). The web files are bundled into the app.",
+  "scripts": {
+    "www": "node tools/make-www.mjs",
+    "sync": "node tools/make-www.mjs && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/text-to-speech": "^6.1.0",
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/clipboard": "^7.0.4",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/share": "^7.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11"
+  }
+}
