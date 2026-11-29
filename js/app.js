@@ -77,6 +77,12 @@ function pickVoice() {
   heVoice = speechSynthesis.getVoices().find(v => /^he|^iw/i.test(v.lang)) || null;
 }
 if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+// Hebrew voices guess the vowels and read "תראה לי" as "tir'e li"; vowel marks (niqqud) fix the words they get wrong.
+const NIQQUD = [['תראה לי', 'תַּרְאֶה לִי'], ['תראי לי', 'תַּרְאִי לִי'], ['שימי ', 'שִׂימִי '], ['שים ', 'שִׂים '], ['תני ', 'תְּנִי '], ['תן ', 'תֵּן ']];
+function voiced(text) {
+  for (const [a, b] of NIQQUD) if (text.startsWith(a)) return b + text.slice(a.length);
+  return text;
+}
 function speak(text) {
   if (!('speechSynthesis' in window)) return;
   if (!heVoice) {
@@ -84,7 +90,7 @@ function speak(text) {
     if (!heVoice) { if (!warnedVoice) { warnedVoice = true; toast('אין במכשיר קול בעברית — יש להקריא את ההוראה'); } return; }
   }
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\?$/, ''));
+  const u = new SpeechSynthesisUtterance(voiced(text.replace(/\?$/, '')));
   u.voice = heVoice; u.lang = heVoice.lang; u.rate = 0.9;
   speechSynthesis.speak(u);
 }
@@ -107,19 +113,22 @@ function clash(a, b) {
 function distractors(age, catId, word) {
   const cats = AGES[age].categories.filter(c => c.kind === 'point');
   const kind = kindOf(catId);
-  const same = (cats.find(c => c.id === catId).words).filter(w => hasPic(w) && w !== word);
-  const other = cats.filter(c => c.id !== catId && kindOf(c.id) === kind).flatMap(c => c.words.filter(hasPic));
+  // contrast words (PICS.ex) are asked with their own 2 pictures and are never used as distractors.
+  // Action words use distractors drawn in the same style (drawing / emoji), so the style gives no hint.
+  const style = w => (photos.has(w) ? 'photo' : PICS[w].img ? 'img' : 'e');
+  const usable = w => hasPic(w) && w !== word && (photos.has(w) || !PICS[w].ex)
+    && (kind !== 'actions' || photos.has(word) || style(w) === style(word));
+  const same = (cats.find(c => c.id === catId).words).filter(usable);
+  const other = cats.filter(c => c.id !== catId && kindOf(c.id) === kind).flatMap(c => c.words.filter(usable));
   const chosen = [];
   const ok = w => !clash(w, word) && chosen.every(c => typeof c !== 'string' || !clash(w, c));
   const tryFrom = list => { const c = shuffle(list).find(ok); if (c) chosen.push(c); return !!c; };
-  // contrast words (big/small, full/empty, one/many): the opposite picture is one of the choices
-  if (PICS[word] && PICS[word].opp && !photos.has(word)) chosen.push({ opp: true });
   if (kind === 'nouns') {
     // one from the same category and one from another (e.g. airplane: car + shirt)
     if (chosen.length < 2) tryFrom(same);
     while (chosen.length < 2 && tryFrom(other.concat(same)));
   } else {
-    while (chosen.length < 2 && tryFrom(same.filter(w => !(PICS[w] && PICS[w].opp)).concat(kind === 'actions' ? other : [])));
+    while (chosen.length < 2 && tryFrom(same.concat(kind === 'actions' ? other : [])));
   }
   return chosen.map(c => (typeof c === 'string' ? { w: c } : c));
 }
@@ -133,6 +142,12 @@ function buildItems(age, selection, gender) {
     const list = settings.shuffle ? shuffle(sel) : sel;
     for (const w of list) {
       if (cat.kind === 'drag') { items.push({ t: 'drag', cat: cat.id, task: w }); continue; }
+      const ex = !photos.has(w) && PICS[w] && PICS[w].ex;
+      if (ex) {
+        ex.forEach((e, i) => items.push({ t: 'point', cat: cat.id, w, ex: i, opts: shuffle([{ w, target: true }, { opp: true }]),
+          say: e.say.replace('{S}', showWord(gender)) }));
+        continue;
+      }
       const opts = shuffle([{ w, target: true }, ...distractors(age, cat.id, w)]);
       items.push({ t: 'point', cat: cat.id, w, opts, say: instruction(w, gender) });
     }
@@ -172,9 +187,9 @@ function home() {
       <div class="links">
         <button class="link" id="history">📋 בדיקות קודמות</button>
         <button class="link" id="photos">📷 תמונות</button>
-        <label class="link toggle"><input type="checkbox" id="speak" ${settings.speak ? 'checked' : ''}> 🔊 הקראת ההוראה</label>
       </div>
       <p class="note">הנתונים נשמרים רק במכשיר הזה.</p>
+      <p class="note credit">ציורי הפעולות: Sergio Palao, <a href="https://arasaac.org" target="_blank" rel="noopener">ARASAAC</a> (ממשלת אראגון), רישיון CC BY-NC-SA · אימוג'י: Noto Emoji</p>
     </section>`;
   if (resume) $('#resume').onclick = () => run();
   $('#gender').onclick = e => {
@@ -182,7 +197,6 @@ function home() {
     settings.gender = g.dataset.g; saveSettings();
     $('#gender').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === g));
   };
-  $('#speak').onchange = e => { settings.speak = e.target.checked; saveSettings(); };
   $('#history').onclick = history;
   $('#photos').onclick = () => photosScreen();
   document.querySelectorAll('.age').forEach(b => b.onclick = () => {
@@ -348,23 +362,30 @@ function cheer() {
   setTimeout(() => s.remove(), 900);
 }
 
+function optPic(it, o) {
+  const ex = it.ex != null && PICS[it.w] && PICS[it.w].ex ? PICS[it.w].ex[it.ex] : null;
+  if (ex) return o.opp ? ex.opp : ex.pic;
+  return o.opp ? null : picOf(o.w);
+}
+// name of a question in the results: "גבוה (עץ)" for the examples of a contrast word
+const itemName = it => (it.ex != null && PICS[it.w] && PICS[it.w].ex ? `${first(it.w)} (${PICS[it.w].ex[it.ex].n})` : first(it.w));
+
 function pointScreen(it) {
   app().innerHTML = `
     <section class="screen test">
       ${clinicianBar(it)}
       <div class="say"><button class="spk" id="spk" aria-label="השמע">🔊</button><span>${esc(it.say)}</span></div>
-      <div class="choices">
-        ${it.opts.map((o, i) => `<button class="choice" data-i="${i}">${picHtml(o.opp ? PICS[it.w].opp : picOf(o.w))}</button>`).join('')}
+      <div class="choices n${it.opts.length}">
+        ${it.opts.map((o, i) => `<button class="choice" data-i="${i}">${picHtml(optPic(it, o))}</button>`).join('')}
       </div>
     </section>`;
   wireBar();
   $('#spk').onclick = () => speak(it.say);
-  if (settings.speak) speak(it.say);
   document.querySelectorAll('.choice').forEach(b => b.onclick = () => {
     if (busy) return;
     const o = it.opts[+b.dataset.i];
     b.classList.add('picked');
-    cheer();
+    if (o.target) cheer();
     answer({ res: o.target ? 'ok' : 'bad', chose: o.opp ? '#opp' : o.w }, 750);
   });
 }
@@ -438,15 +459,16 @@ function dragScreen(it) {
     <section class="screen test drag">
       ${clinicianBar(it)}
       <div class="say"><button class="spk" id="spk" aria-label="השמע">🔊</button><span>${esc(say)}</span></div>
-      <div class="tray" id="tray">${task.tray.map(id => `<div class="titem" data-id="${id}"><img src="${emojiUrl(OBJECTS[id].e)}" alt="" draggable="false"></div>`).join('')}</div>
-      <div class="scene" id="scene">
-        <div class="floor"></div>
-        ${SCENES[task.scene].map(objHtml).join('')}
+      <div class="dragarea">
+        <div class="tray" id="tray">${task.tray.map(id => `<div class="titem" data-id="${id}"><img src="${emojiUrl(OBJECTS[id].e)}" alt="" draggable="false"></div>`).join('')}</div>
+        <div class="scene" id="scene">
+          <div class="floor"></div>
+          ${SCENES[task.scene].map(objHtml).join('')}
+        </div>
       </div>
     </section>`;
   wireBar();
   $('#spk').onclick = () => speak(say);
-  if (settings.speak) speak(say);
   const scene = $('#scene');
   const drops = [];
   document.querySelectorAll('.titem').forEach(el => {
@@ -482,7 +504,7 @@ function dragScreen(it) {
         drops.push({ item: el.dataset.id, rels, desc: `${OBJECTS[el.dataset.id].name} ${best ? relText(best) : 'במקום אחר'}` });
         if (drops.length >= task.goals.length) {
           const ok = task.goals.every(g => goalMet(g, drops));
-          cheer();
+          if (ok) cheer();
           answer({ res: ok ? 'ok' : 'bad', did: drops.map(d => d.desc).join(', ') }, 900);
         }
       };
@@ -521,8 +543,8 @@ function summarize(s) {
         const say = TASKS[it.task].say[s.gender === 'f' ? 1 : 0];
         rows[a.res].push(a.res === 'bad' ? `${say} (ביצע: ${a.did})` : say);
       } else if (a.res === 'bad') {
-        rows.bad.push(`${first(it.w)} (בחר: ${a.chose === '#opp' ? 'התמונה ההפוכה' : first(a.chose)})`);
-      } else rows[a.res].push(first(it.w));
+        rows.bad.push(`${itemName(it)} (בחר: ${a.chose === '#opp' ? 'התמונה ההפוכה' : first(a.chose)})`);
+      } else rows[a.res].push(itemName(it));
     });
     const tested = new Set(s.items.filter(it => it.cat === c.id && it.t === 'point').map(it => it.w));
     const notTested = c.kind === 'drag' ? [] : c.words.filter(w => !tested.has(w));
@@ -615,12 +637,13 @@ function keep(s) {
 // The app tests only part of the list, so the count is projected: success rate x words in the list.
 function comprehension(s) {
   const cats = summarize(s);
-  let ok = 0, tried = 0;
+  const words = new Map();
   s.items.forEach((it, i) => {
     const a = s.answers[i];
     if (it.t !== 'point' || !a || a.res === 'skip') return;
-    tried++; if (a.res === 'ok') ok++;
+    words.set(it.w, (words.get(it.w) ?? true) && a.res === 'ok');
   });
+  let tried = words.size, ok = [...words.values()].filter(Boolean).length;
   for (const c of cats) for (const w of c.notTested) {
     const m = (s.manual[c.id] || {})[w];
     if (m) { tried++; if (m === 'ok') ok++; }
@@ -759,7 +782,13 @@ if ('serviceWorker' in navigator && location.hostname !== 'localhost' && locatio
   navigator.serviceWorker.register('sw.js').then(() => {
     // fetch every picture once, so the whole test works offline in the clinic
     const all = new Set();
-    Object.values(PICS).forEach(p => { if (p.e) all.add(p.e); if (p.opp && p.opp.e) all.add(p.opp.e); });
+    const files = new Set();
+    Object.values(PICS).forEach(p => {
+      if (p.e) all.add(p.e);
+      if (p.img) files.add('img/' + p.img);
+      (p.ex || []).forEach(x => [x.pic, x.opp].forEach(q => q.e && all.add(q.e)));
+    });
+    setTimeout(() => files.forEach(f => fetch(f).catch(() => {})), 3000);
     Object.values(OBJECTS).forEach(o => o.e && all.add(o.e));
     ['⭐', '🌟', '🎉', '🙌', '🗣️'].forEach(e => all.add(e));
     setTimeout(() => all.forEach(e => fetch(emojiUrl(e)).catch(() => {})), 3000);

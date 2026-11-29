@@ -39,9 +39,16 @@ console.log('data');
 const D = await import(pathToFileURL(path.join(root, 'js/data.js')).href);
 const { emojiFile } = await import(pathToFileURL(path.join(root, 'js/pics.js')).href);
 const missing = [];
-const need = p => { if (p && p.e && !fs.existsSync(path.join(root, 'img/emoji', emojiFile(p.e)))) missing.push(p.e); if (p && p.opp) need(p.opp); };
+const need = p => {
+  if (p && p.e && !fs.existsSync(path.join(root, 'img/emoji', emojiFile(p.e)))) missing.push(p.e);
+  if (p && p.img && !fs.existsSync(path.join(root, 'img', p.img))) missing.push(p.img);
+  if (p && p.ex) p.ex.forEach(x => { need(x.pic); need(x.opp); });
+};
 Object.values(D.PICS).forEach(need); Object.values(D.OBJECTS).forEach(need);
 check(!missing.length, `every picture file exists ${missing.join(' ')}`);
+check(Object.values(D.PICS).filter(p => p.ex).every(p => p.ex.length === 2 && p.ex.every(x => x.n && x.say.startsWith('{S}') && x.pic && x.opp)), 'every contrast word has 2 examples, each with its opposite');
+check(['גבוה', 'ארוך', 'קצר', 'גדול', 'קטן', 'מלא', 'ריק', 'נמוך'].every(w => D.PICS[w].ex), 'size words are asked with 2 pictures');
+check(D.AGES['2-3'].categories.find(c => c.id === 'verbs').words.filter(w => D.PICS[w] && D.PICS[w].img).length >= 45, 'action words have drawings of people doing them');
 const allWords = new Set(Object.values(D.AGES).flatMap(a => a.categories.flatMap(c => c.words || [])));
 check(Object.keys(D.PICS).every(k => allWords.has(k)), 'every picture belongs to a questionnaire word');
 const badTasks = Object.values(D.AGES).flatMap(a => a.categories.flatMap(c => c.tasks || [])).filter(t => !D.TASKS[t]);
@@ -73,7 +80,7 @@ async function startTest(page, { name = 'נועה', gender = 'f', age = '1-2', b
   await page.waitForSelector('.plan');
   if (!shuffle) { const on = await page.$eval('#shuf', e => e.checked); if (on) await page.click('#shuf'); }
   await page.click('#none');
-  for (const c of cats) await page.click(`.cat[data-c="${c}"] .catck`);
+  for (const c of cats) await page.$eval(`.cat[data-c="${c}"] .catck`, e => e.click());
   await page.click('#go');
   await sleep(300); if (process.env.DBG) { console.log(errors, await page.evaluate(() => document.body.innerText.slice(0, 300))); }
 }
@@ -94,9 +101,11 @@ console.log('pointing');
   check((await text(page, '.brkcard h2')).includes('בעלי חיים'), 'first a break screen with the category name');
   let s = await session(page);
   const items = s.items.filter(i => i.t === 'point');
-  check(items.every(i => i.opts.length === 3 && i.opts.filter(o => o.target).length === 1), 'every item has 3 pictures, one of them right');
-  check(items.every(i => new Set(i.opts.map(o => o.w || '#')).size === 3), 'the 3 pictures are different words');
-  check(items.find(i => i.w === 'גדול').opts.some(o => o.opp), '"big" shows the small picture of the same thing');
+  const plain = items.filter(i => i.ex == null), contrast = items.filter(i => i.ex != null);
+  check(plain.every(i => i.opts.length === 3 && i.opts.filter(o => o.target).length === 1), 'every item has 3 pictures, one of them right');
+  check(plain.every(i => new Set(i.opts.map(o => o.w || '#')).size === 3), 'the 3 pictures are different words');
+  check(contrast.every(i => i.opts.length === 2 && i.opts.some(o => o.opp) && i.opts.some(o => o.target)), 'contrast words: 2 pictures, the word and its opposite');
+  check(contrast.filter(i => i.w === 'גדול').length === 2 && contrast.find(i => i.w === 'גדול').say.startsWith('תראי לי'), '"big" is asked twice (teddy, ball)');
   check(s.items.find(i => i.w === 'מטוס/ אווירון').say === 'תראי לי מטוס', 'girl gets "תראי לי מטוס"');
 
   // answer: right for the first 30 items, wrong after that; take one tablet screenshot on the way
@@ -107,10 +116,14 @@ console.log('pointing');
     s = await session(page);
     const it = s.items[s.idx];
     if (!shot && it.w === 'מטוס/ אווירון') { await sleep(300); await page.screenshot({ path: path.join(shots, 'point-tablet.png') }); shot = true; }
-    if (!shot && it.w === 'גדול') { await page.screenshot({ path: path.join(shots, 'point-big.png') }); }
+    if (it.w === 'גדול') await page.screenshot({ path: path.join(shots, `point-big-${it.ex}.png`) });
     const right = it.opts.findIndex(o => o.target);
-    const pickI = n < 30 ? right : (right + 1) % 3;
+    const pickI = n < 30 ? right : (right + 1) % it.opts.length;
     await page.click(`.choice[data-i="${pickI}"]`);
+    if (n === 0 || n === 31) {   // the star shows only after a right answer
+      await sleep(80);
+      check(!!(await page.$('.cheer')) === (n < 30), n < 30 ? 'a star after a right answer' : 'no star after a wrong answer');
+    }
     await sleep(850);
     n++;
     if (n === 5 && !back) {   // the clinician's "previous" undoes the last answer
@@ -190,17 +203,45 @@ console.log('drag');
   await page.close();
 }
 
-// ---------- 3. phone (portrait) layout ----------
-console.log('phone');
-{
-  const page = await newPage(390, 844, true);
-  await startTest(page, { name: 'יואב', gender: 'm', age: '2-3', cats: ['food'] });
+// ---------- 3. phones and tablets ----------
+// Every screen must fit without scrolling sideways, the pictures must be fully visible and large enough to tap,
+// and the drag scene must fit under the instruction.
+console.log('devices');
+const DEVICES = [['phone-small', 360, 640, true], ['phone', 390, 844, true], ['phone-land', 844, 390, true],
+  ['tablet', 820, 1180, true], ['tablet-land', 1180, 820, true], ['desktop', 1280, 800, false]];
+const inView = (page, sel, min) => page.$$eval(sel, (els, min) => els.length > 0 && els.every(e => {
+  const r = e.getBoundingClientRect();
+  return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1 && r.width >= min && r.height >= min;
+}), min);
+const noSideways = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+for (const [name, w, h, mobile] of DEVICES) {
+  const page = await newPage(w, h, mobile);
+  const min = Math.min(w, h) < 500 ? 90 : 150;
+  await startTest(page, { name: 'יואב', gender: 'm', age: '2-3', cats: ['verbs', 'adjectives', 'drag'] });
   await page.waitForSelector('.brk'); await page.click('#cont');
-  await page.waitForSelector('.choice'); await sleep(300);
-  await page.screenshot({ path: path.join(shots, 'point-phone.png') });
-  const fits = await page.$$eval('.choice', els => els.every(e => { const r = e.getBoundingClientRect(); return r.bottom <= innerHeight && r.width > 150; }));
-  check(fits, '3 big pictures fit on a phone screen');
-  check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'no sideways scrolling');
+  await page.waitForSelector('.choice'); await sleep(400);
+  await page.screenshot({ path: path.join(shots, `${name}-verb.png`) });
+  check(await inView(page, '.choice', min), `${name}: 3 action pictures fully visible`);
+  check(await noSideways(page), `${name}: no sideways scrolling (pictures)`);
+  // jump to the first contrast question
+  let st = await session(page);
+  const ci = st.items.findIndex(it => it.ex != null);
+  await page.evaluate(i => { const v = JSON.parse(localStorage.getItem('babyvocab-current')); v.idx = i; localStorage.setItem('babyvocab-current', JSON.stringify(v)); }, ci);
+  await page.goto(URL0, { waitUntil: 'networkidle0' }); await page.click('#resume');
+  await page.waitForSelector('.choices.n2'); await sleep(300);
+  await page.screenshot({ path: path.join(shots, `${name}-contrast.png`) });
+  check(await inView(page, '.choice', min), `${name}: 2 contrast pictures fully visible`);
+  // jump to the drag part
+  st = await session(page);
+  const di = st.items.findIndex(it => it.t === 'drag');
+  await page.evaluate(i => { const v = JSON.parse(localStorage.getItem('babyvocab-current')); v.idx = i; localStorage.setItem('babyvocab-current', JSON.stringify(v)); }, di);
+  await page.goto(URL0, { waitUntil: 'networkidle0' }); await page.click('#resume');
+  await page.waitForSelector('.scene'); await sleep(300);
+  await page.screenshot({ path: path.join(shots, `${name}-drag.png`) });
+  check(await inView(page, '.scene', 100) && await inView(page, '.titem', 40), `${name}: drag scene and items fit on screen`);
+  check(await noSideways(page), `${name}: no sideways scrolling (drag)`);
+  await page.goto(URL0, { waitUntil: 'networkidle0' });
+  check(await noSideways(page), `${name}: no sideways scrolling (home)`);
   await page.close();
 }
 

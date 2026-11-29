@@ -69,15 +69,22 @@ h1, h2, h3 { margin: 0; font-weight: 400; }
 .prog { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
 .say { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: clamp(24px, 4.4vw, 40px); text-align: center; margin: 14px 0; min-height: 1.4em; }
 .spk { border: 0; background: var(--brand2); border-radius: 50%; width: 52px; height: 52px; font-size: 24px; flex: none; }
-.choices { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(10px, 2.5vw, 28px); align-items: center; }
+/* the cards are square: their width is capped so that they also fit the screen height (landscape phones) */
+.choices { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 2.5vw, 28px); align-items: center;
+  width: min(100%, calc((100dvh - 150px) * 3 + 56px)); margin: 0 auto; }
+.choices.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 820px, calc((100dvh - 150px) * 2 + 28px)); }
 .choice { aspect-ratio: 1; background: var(--card); border: 3px solid var(--line); border-radius: 26px; display: flex; align-items: center; justify-content: center; padding: 6%; overflow: hidden; touch-action: manipulation; box-shadow: 0 4px 0 var(--line); }
 .choice.picked { animation: pop .5s; border-color: var(--accent); }
 @keyframes pop { 50% { transform: scale(1.06); } }
 @media (orientation: portrait) and (max-width: 700px) {
-  .choices { grid-template-columns: 1fr; justify-items: center; align-content: space-evenly; }
+  .choices { grid-template-columns: 1fr; justify-items: center; align-content: space-evenly; width: 100%; }
   .choice { width: min(64vw, 25vh); }
+  .choices.n2 { grid-template-columns: 1fr; width: 100%; }
+  .choices.n2 .choice { width: min(72vw, 36vh); }
 }
 .emo { width: 62%; height: 62%; object-fit: contain; }
+.pict { width: 96%; height: 96%; object-fit: contain; }
+.svgpic.drawpic { width: 96%; height: 96%; }
 .photo { width: 100%; height: 100%; object-fit: contain; border-radius: 14px; }
 .svgpic { width: 70%; height: 70%; }
 .svgpic svg { width: 100%; height: 100%; }
@@ -102,6 +109,19 @@ h1, h2, h3 { margin: 0; font-weight: 400; }
 .sobj img { width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
 .sobj .svgpic { width: 100%; height: 100%; }
 .placed { position: absolute; z-index: 5; pointer-events: none; }
+
+/* short screens (phones held sideways): smaller instruction, the drag items go beside the scene */
+@media (max-height: 520px) and (orientation: landscape) {
+  .test { padding-top: 4px; }
+  .say { font-size: 24px; margin: 6px 0; }
+  .spk { width: 42px; height: 42px; font-size: 20px; }
+  .choices { width: min(100%, calc((100dvh - 110px) * 3 + 56px)); }
+  .choices.n2 { width: min(100%, calc((100dvh - 110px) * 2 + 28px)); }
+  .dragarea { display: flex; align-items: center; gap: 10px; }
+  .tray { flex-direction: column; margin: 0; min-height: 0; padding: 8px; gap: 8px; }
+  .titem { width: clamp(44px, 16vh, 76px); }
+  .scene { flex: 1; width: auto; max-width: calc((100dvh - 100px) * 100 / 44); }
+}
 
 /* results */
 .results h2 { font-size: 26px; }

@@ -1,6 +1,6 @@
 // Offline support: every file is kept in the cache and served from it (then refreshed in the background).
 // Bump CACHE on every change to the app, or phones keep showing the old version.
-const CACHE = 'babyvocab-v1';
+const CACHE = 'babyvocab-v2';
 
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', e => {

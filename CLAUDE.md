@@ -21,6 +21,15 @@ Live at https://ravivh.com/babyVocabulary/ (published by .github/workflows/pages
 - Never rename the localStorage keys (`babyvocab-settings`, `babyvocab-current`, `babyvocab-history`)
   or the IndexedDB name (`babyvocab`) — clinicians' saved sessions and photos live there.
 - After adding a new emoji to data.js, run `node tools/fetch-emoji.mjs` and commit the PNGs.
+- Action words use ARASAAC pictograms (`img/verbs/<id>.png`, from `https://static.arasaac.org/pictograms/<id>/<id>_300.png`,
+  CC BY-NC-SA — keep the credit on the home screen and in the README; the app must stay free / non-commercial).
+  Distractors for action words are always the same picture style as the target.
+- Contrast words (big/small, tall/low, long/short, full/empty, one/many) are `ex` entries: 2 examples per word,
+  each asked with only 2 pictures (the word and its opposite), drawn by `DRAW` in js/pics.js on a shared scale.
+- Instructions are spoken only when the speaker button is pressed (clinician request). `NIQQUD` in app.js adds
+  vowel marks so the voice says "tar'e li", not "tir'e li".
+- A star shows only after a right answer (clinician request).
+- Layout must work on phones (portrait + landscape) and tablets — the `devices` part of e2e.mjs checks it.
 - Commit as ravivhi <ravivhilleli@gmail.com> (comes from the global git includeIf — no local override).
 - Once tests pass, commit and push to main, then watch the Pages run (`gh run watch`).
 - The app has no backend and no Firebase; everything stays on the device.
