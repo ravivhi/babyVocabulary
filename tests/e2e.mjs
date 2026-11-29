@@ -1,0 +1,211 @@
+// End-to-end test: loads the real app in headless Chrome and runs whole tests the way a clinician would.
+// Setup (once): cd tests && npm install        Run: node e2e.mjs        (Chrome: set CHROME_PATH if needed)
+// Screenshots go to tests/shots/ (git-ignored) for a visual check.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
+const shots = path.join(here, 'shots');
+fs.mkdirSync(shots, { recursive: true });
+
+const chromePath = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].find(p => p && fs.existsSync(p));
+if (!chromePath) { console.error('Chrome not found. Set CHROME_PATH.'); process.exit(2); }
+
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' };
+const server = http.createServer((req, res) => {
+  const p = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
+  if (!p.startsWith(root) || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const URL0 = `http://127.0.0.1:${server.address().port}/`;
+
+let failures = 0;
+const check = (cond, msg) => { if (cond) console.log('  ok  ' + msg); else { failures++; console.log('  FAIL ' + msg); } };
+
+// ---------- data checks (no browser) ----------
+console.log('data');
+const D = await import(pathToFileURL(path.join(root, 'js/data.js')).href);
+const { emojiFile } = await import(pathToFileURL(path.join(root, 'js/pics.js')).href);
+const missing = [];
+const need = p => { if (p && p.e && !fs.existsSync(path.join(root, 'img/emoji', emojiFile(p.e)))) missing.push(p.e); if (p && p.opp) need(p.opp); };
+Object.values(D.PICS).forEach(need); Object.values(D.OBJECTS).forEach(need);
+check(!missing.length, `every picture file exists ${missing.join(' ')}`);
+const allWords = new Set(Object.values(D.AGES).flatMap(a => a.categories.flatMap(c => c.words || [])));
+check(Object.keys(D.PICS).every(k => allWords.has(k)), 'every picture belongs to a questionnaire word');
+const badTasks = Object.values(D.AGES).flatMap(a => a.categories.flatMap(c => c.tasks || [])).filter(t => !D.TASKS[t]);
+check(!badTasks.length, `every drag task exists ${badTasks}`);
+check(Object.values(D.TASKS).every(t => D.SCENES[t.scene] && t.tray.every(i => D.OBJECTS[i]) && t.goals.every(g => [g[2]].flat().every(o => D.SCENES[t.scene].some(s => s.id === o)))), 'drag tasks use objects that are in their scene');
+
+const browser = await puppeteer.launch({ executablePath: chromePath, headless: 'new', args: ['--no-sandbox'] });
+const errors = [];
+async function newPage(w = 1280, h = 800, mobile = false) {
+  const page = await browser.newPage();
+  await page.setViewport({ width: w, height: h, isMobile: mobile, hasTouch: mobile });
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('dialog', d => d.accept());
+  return page;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const text = (page, sel) => page.$eval(sel, e => e.innerText);
+const session = page => page.evaluate(() => JSON.parse(localStorage.getItem('babyvocab-current')));
+
+async function startTest(page, { name = 'נועה', gender = 'f', age = '1-2', birth = null, cats = ['vehicles'], shuffle = false }) {
+  await page.goto(URL0, { waitUntil: 'networkidle0' });
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(URL0, { waitUntil: 'networkidle0' });
+  await page.$eval('#name', (e, v) => { e.value = v; }, name);
+  await page.click(`#gender [data-g="${gender}"]`);
+  if (birth) await page.$eval('#birth', (e, v) => { e.value = v; }, birth);
+  await page.click(`.age[data-age="${age}"]`);
+  await page.waitForSelector('.plan');
+  if (!shuffle) { const on = await page.$eval('#shuf', e => e.checked); if (on) await page.click('#shuf'); }
+  await page.click('#none');
+  for (const c of cats) await page.click(`.cat[data-c="${c}"] .catck`);
+  await page.click('#go');
+  await sleep(300); if (process.env.DBG) { console.log(errors, await page.evaluate(() => document.body.innerText.slice(0, 300))); }
+}
+
+// ---------- 1. pointing test, results, norms ----------
+console.log('pointing');
+{
+  const page = await newPage();
+  await page.goto(URL0, { waitUntil: 'networkidle0' });
+  await page.screenshot({ path: path.join(shots, 'home.png'), fullPage: true });
+  await page.click('.age[data-age="1-2"]');
+  check(!(await page.$('.plan')), 'cannot start without a name');
+
+  const birth = new Date(); birth.setMonth(birth.getMonth() - 18); birth.setDate(birth.getDate() - 3);
+  await startTest(page, { birth: birth.toISOString().slice(0, 10), cats: ['vehicles', 'animals', 'adjectives'] });
+  await page.waitForSelector('.brk');
+  await page.screenshot({ path: path.join(shots, 'break.png') });
+  check((await text(page, '.brkcard h2')).includes('בעלי חיים'), 'first a break screen with the category name');
+  let s = await session(page);
+  const items = s.items.filter(i => i.t === 'point');
+  check(items.every(i => i.opts.length === 3 && i.opts.filter(o => o.target).length === 1), 'every item has 3 pictures, one of them right');
+  check(items.every(i => new Set(i.opts.map(o => o.w || '#')).size === 3), 'the 3 pictures are different words');
+  check(items.find(i => i.w === 'גדול').opts.some(o => o.opp), '"big" shows the small picture of the same thing');
+  check(s.items.find(i => i.w === 'מטוס/ אווירון').say === 'תראי לי מטוס', 'girl gets "תראי לי מטוס"');
+
+  // answer: right for the first 30 items, wrong after that; take one tablet screenshot on the way
+  let n = 0, shot = false, back = false;
+  while (true) {
+    if (await page.$('.brk')) { await page.click('#cont'); continue; }
+    if (!(await page.$('.choice'))) break;
+    s = await session(page);
+    const it = s.items[s.idx];
+    if (!shot && it.w === 'מטוס/ אווירון') { await sleep(300); await page.screenshot({ path: path.join(shots, 'point-tablet.png') }); shot = true; }
+    if (!shot && it.w === 'גדול') { await page.screenshot({ path: path.join(shots, 'point-big.png') }); }
+    const right = it.opts.findIndex(o => o.target);
+    const pickI = n < 30 ? right : (right + 1) % 3;
+    await page.click(`.choice[data-i="${pickI}"]`);
+    await sleep(850);
+    n++;
+    if (n === 5 && !back) {   // the clinician's "previous" undoes the last answer
+      back = true;
+      await page.click('#cbBack');
+      const s2 = await session(page);
+      check(s2.idx === s.idx && !s2.answers[s.idx], 'back undoes the last answer');
+      n--;
+    }
+    if (n === 6) {   // reload in the middle: the test continues where it was
+      await page.goto(URL0, { waitUntil: 'networkidle0' });
+      check(!!(await page.$('#resume')), 'home offers to continue after a reload');
+      await page.click('#resume');
+    }
+  }
+  await page.waitForSelector('.results');
+  const total = items.length;
+  check((await text(page, '.score .num')) === `30/${total}`, `score 30/${total}`);
+  const body = await text(page, '.results');
+  check(/✔ הצליח:/.test(body) && /✘ לא הצליח:.*\(בחר: /.test(body), 'results list successes and failures with what was chosen');
+  check(body.includes('כלי תחבורה') && body.includes('בעלי חיים'), 'results grouped by category');
+  check(body.includes('השוואה לנורמות') && /אחוזון/.test(body) && (await page.$eval('#months', e => e.value)) === '18', 'norms: age 18 months from the birth date, a percentile band');
+  check(body.includes('לא נבדקו באפליקציה') && body.includes('מילות שאלה'), 'words without pictures are listed for hand marking');
+  // manual marking + production norms input
+  await page.click('.rcat.manual .mw');
+  check((await page.$eval('.rcat.manual .mw', e => e.className)).includes('ok'), 'manual mark ✔');
+  await page.$eval('#says', e => { e.value = '80'; e.dispatchEvent(new Event('change')); });
+  check((await text(page, '#norms')).includes('בין אחוזון 25 לאחוזון 50'), 'girls 18 months, says 80 words: between 25th and 50th');
+  await page.screenshot({ path: path.join(shots, 'results.png'), fullPage: true });
+  const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('babyvocab-history')));
+  check(hist.length === 1 && hist[0].says === 80 && Object.keys(hist[0].manual).length === 1, 'history keeps the test, manual marks and the number of words said');
+  await page.close();
+}
+
+// ---------- 2. drag tasks: drop every item where the instruction says ----------
+console.log('drag');
+{
+  const page = await newPage();
+  await startTest(page, { name: 'דני', gender: 'm', age: '2-3', cats: ['drag'] });
+  await page.waitForSelector('.brk'); await page.click('#cont');
+  const target = (task, goal) => {
+    const [, r, obj] = goal;
+    const S = D.SCENES[task.scene];
+    const o = id => S.find(x => x.id === id);
+    if (r === 'between') { const [a, b] = obj.map(o); return [(a.x + a.w + b.x) / 2, Math.max(a.y, b.y) + 8]; }
+    const t = o(obj);
+    if (r === 'on' && obj === 'table') return [t.x + t.w / 2, t.y - 4];
+    if (r === 'on' && obj === 'chair') return [t.x + t.w / 2, t.y + t.h * 0.3];
+    if (r === 'under') return [t.x + t.w / 2, t.y + t.h * 0.75];
+    if (r === 'near') return [t.x - 5, t.y + t.h / 2];
+    return [t.x + t.w / 2, t.y + t.h / 2];
+  };
+  let shot = false, count = 0;
+  while (await page.$('.scene')) {
+    const s = await session(page);
+    const it = s.items[s.idx];
+    const task = D.TASKS[it.task];
+    if (!shot && it.task === 't-two-step') { await page.screenshot({ path: path.join(shots, 'drag.png') }); shot = true; }
+    const wrong = it.task === 't-ball-mom';   // give the ball to dad instead
+    for (const g of task.goals) {
+      const from = await page.$eval(`.titem[data-id="${g[0]}"]`, e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      const sc = await page.$eval('#scene', e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
+      let [tx, ty] = target(task, wrong ? [g[0], 'to', 'dad'] : g);
+      const to = [sc[0] + tx / 100 * sc[2], sc[1] + ty / 44 * sc[3]];
+      await page.mouse.move(...from); await page.mouse.down();
+      await page.mouse.move(to[0], to[1], { steps: 8 }); await page.mouse.up();
+      await sleep(80);
+    }
+    await sleep(1000);
+    const a = (await session(page))?.answers?.[s.idx] || (await page.evaluate(i => JSON.parse(localStorage.getItem('babyvocab-history'))[0].answers[i], s.idx));
+    check(a && a.res === (wrong ? 'bad' : 'ok'), `${it.task}: ${a && a.did} → ${a && a.res}`);
+    count++;
+  }
+  check(count === D.AGES['2-3'].categories.find(c => c.id === 'drag').tasks.length, 'all drag tasks were shown');
+  const body = await text(page, '.results');
+  check(body.includes('תן את הכדור לאמא (ביצע: הכדור לאבא)'), 'results say what the child did instead');
+  await page.close();
+}
+
+// ---------- 3. phone (portrait) layout ----------
+console.log('phone');
+{
+  const page = await newPage(390, 844, true);
+  await startTest(page, { name: 'יואב', gender: 'm', age: '2-3', cats: ['food'] });
+  await page.waitForSelector('.brk'); await page.click('#cont');
+  await page.waitForSelector('.choice'); await sleep(300);
+  await page.screenshot({ path: path.join(shots, 'point-phone.png') });
+  const fits = await page.$$eval('.choice', els => els.every(e => { const r = e.getBoundingClientRect(); return r.bottom <= innerHeight && r.width > 150; }));
+  check(fits, '3 big pictures fit on a phone screen');
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'no sideways scrolling');
+  await page.close();
+}
+
+check(!errors.length, 'no page errors ' + errors.join(' | '));
+await browser.close();
+server.close();
+console.log(failures ? `\n${failures} FAILED` : '\nall passed');
+process.exit(failures ? 1 : 0);
