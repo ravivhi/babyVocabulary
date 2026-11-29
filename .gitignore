@@ -1,2 +1,10 @@
 tests/node_modules/
 tests/shots/
+# Android build outputs and local state
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.apk
+android/*.aab
+android/*.idsig

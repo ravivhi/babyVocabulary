@@ -29,6 +29,14 @@ Live at https://ravivh.com/babyVocabulary/ (published by .github/workflows/pages
 - Instructions are spoken only when the speaker button is pressed (clinician request). `NIQQUD` in app.js adds
   vowel marks so the voice says "tar'e li", not "tir'e li".
 - A star shows only after a right answer (clinician request).
+- Android app: Bubblewrap TWA in `android/` (copied from ehadi), package `com.raviv.babyVocabulary`, upload key
+  `~/signing-keys/babyVocabulary` (alias babyvocabulary, SHA-256 DA:FA:93:DF:…:DA:D5:9F; asset links in
+  ravivhi.github.io/.well-known/assetlinks.json). The app loads the live site, so web changes need no rebuild.
+  Build from PowerShell: remove env `NoDefaultCurrentDirectoryInExePath`, set BUBBLEWRAP_KEYSTORE_PASSWORD /
+  BUBBLEWRAP_KEY_PASSWORD from signing-secrets.txt, `bubblewrap build --skipPwaValidation`, then `gradlew --stop`.
+  Never `bubblewrap update` (reverts targetSdk 36). After editing twa-manifest.json, write its sha1 to
+  manifest-checksum.txt. Bump versionCode (app/build.gradle + twa-manifest.json) only when android/ changes.
+  Icons: `cd tests && node make-icons.mjs` draws the web and Android icons.
 - Layout must work on phones (portrait + landscape) and tablets — the `devices` part of e2e.mjs checks it.
 - Commit as ravivhi <ravivhilleli@gmail.com> (comes from the global git includeIf — no local override).
 - Once tests pass, commit and push to main, then watch the Pages run (`gh run watch`).

@@ -1,7 +1,7 @@
 # Publishes the vocabulary questionnaire web app with this repo's own GitHub Pages:
 #   https://ravivh.com/babyVocabulary/
 # (ravivh.com is the custom domain of ravivhi/ravivhi.github.io, so every repo's Pages site
-# is served at ravivh.com/<repo>/.) tests/ and tools/ are left out of the published site.
+# is served at ravivh.com/<repo>/.) tests/, tools/ and android/ are left out of the published site.
 name: Publish to ravivh.com/babyVocabulary
 
 on:
@@ -10,6 +10,7 @@ on:
     paths-ignore:
       - 'tests/**'
       - 'tools/**'
+      - 'android/**'
       - '**/*.md'
       - '.gitignore'
   workflow_dispatch:
@@ -28,10 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Collect the site (no tests, tools or repo files)
+      - name: Collect the site (no tests, tools, android project or repo files)
         run: |
           mkdir _site
-          rsync -a --exclude '.git/' --exclude '.github/' --exclude 'tests/' --exclude 'tools/' \
+          rsync -a --exclude '.git/' --exclude '.github/' --exclude 'tests/' --exclude 'tools/' --exclude 'android/' \
             --exclude '_site/' --exclude '.gitignore' --exclude '*.md' ./ _site/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
