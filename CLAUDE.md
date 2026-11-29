@@ -4,8 +4,9 @@ A clinic tool for a speech clinician: the toddler points at one of 3 pictures ("
 objects in a scene ("שים את הדובי על השולחן"). Words follow the Hebrew MB-CDI parent questionnaires
 (HCDI-WG ages 1–2, HCDI-WS ages 2–3). Results are shown by category and compared with age norms.
 
-Web version at https://ravivh.com/babyVocabulary/ (published by .github/workflows/pages.yml on every push to main).
-Native Android app (Capacitor) in `android/` with the same files bundled inside — see Rules below.
+Android app only (owner's choice 2026-11-29): a native Capacitor app in `android/` with the web files bundled inside.
+The web version at ravivh.com/babyVocabulary was taken down (pages.yml deleted, GitHub Pages turned off) — do not re-publish it
+unless the owner asks. The files still run in a browser for the tests (`tests/e2e.mjs` serves them locally).
 
 ## Layout
 - `index.html`, `css/app.css`, `js/app.js` — vanilla ES-module PWA, RTL Hebrew, no build step.
@@ -48,5 +49,5 @@ Native Android app (Capacitor) in `android/` with the same files bundled inside 
   - Icons: `cd tests && node make-icons.mjs` draws the web icons and the Android launcher/round/adaptive/splash images.
 - Layout must work on phones (portrait + landscape) and tablets — the `devices` part of e2e.mjs checks it.
 - Commit as ravivhi <ravivhilleli@gmail.com> (comes from the global git includeIf — no local override).
-- Once tests pass, commit and push to main, then watch the Pages run (`gh run watch`).
+- Once tests pass, commit and push to main, then build a new APK (see the Android rules).
 - The app has no backend and no Firebase; everything stays on the device.
