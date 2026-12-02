@@ -169,16 +169,3 @@ h1, h2, h3 { margin: 0; font-weight: 400; }
   .mw:not(.ok):not(.bad) { display: none; }
 }
 
-/* norms */
-.norms h4 { margin: 10px 0 6px; font-weight: 400; font-size: 17px; color: var(--brand); }
-.nbox { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 8px; }
-.nin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
-.nin input { width: 90px; padding: 6px 8px; border: 2px solid var(--line); border-radius: 10px; font-size: 17px; }
-.band { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--brand2); color: var(--brand); font-size: 17px; margin: 4px 0; }
-.band.b0 { background: #fbe9e6; color: var(--bad); }
-.band.b1 { background: #fff3df; color: #a8650e; }
-.qrow { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 14px; margin: 4px 0; }
-.fine { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 6px 0; }
-.warn { color: #a8650e; font-size: 14px; }
-.form input[type=date] { width: 100%; padding: 10px 12px; font-size: 18px; border: 2px solid var(--line); border-radius: 12px; }
-@media print { .nin input { border: 0; } }

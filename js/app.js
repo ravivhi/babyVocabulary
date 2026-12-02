@@ -2,7 +2,6 @@
 // built on the HCDI parent questionnaires (ages 1-2 and 2-3). Everything stays on this device.
 import { AGES, PICS, CONFUSABLE, OBJECTS, SCENES, TASKS } from './data.js';
 import { picHtml, emojiUrl } from './pics.js';
-import { NORMS, rowFor, band, monthsBetween } from './norms.js';
 
 // ---------- storage (never rename these keys: they hold the clinician's saved tests) ----------
 const K_SETTINGS = 'babyvocab-settings', K_CURRENT = 'babyvocab-current', K_HISTORY = 'babyvocab-history';
@@ -85,13 +84,24 @@ function voiced(text) {
 }
 // In the Android app (Capacitor) the WebView has no speechSynthesis: use the native text-to-speech plugin.
 const NATIVE = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor.Plugins : null;
-// Android back button: from any screen back to the home screen (a test in progress is saved and can be resumed);
-// on the home screen it closes the app.
+// Android back button: does what the screen's own "→ חזרה" button does (results opened from the history go back
+// to the history); during a test it goes home (the test is saved and can be resumed). On the home screen the first
+// press only shows a hint, so a child pressing Back by accident does not close the app; a second press within
+// 2 seconds closes it.
+let backArmed = 0;
 if (NATIVE && NATIVE.App) {
   NATIVE.App.addListener('backButton', () => {
     try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch { /* no web speech */ }
     if (NATIVE.TextToSpeech) NATIVE.TextToSpeech.stop().catch(() => {});
-    if (document.querySelector('.screen.home')) NATIVE.App.exitApp(); else home();
+    if (document.querySelector('.screen.home')) {
+      if (Date.now() - backArmed < 2000) { NATIVE.App.exitApp(); return; }
+      backArmed = Date.now();
+      toast('לחיצה נוספת על "חזרה" תסגור את האפליקציה');
+      return;
+    }
+    backArmed = 0;
+    const btn = document.querySelector('.screen .topline .back');
+    if (btn) btn.click(); else home();
   });
 }
 async function copyText(text) {
@@ -193,13 +203,11 @@ function home() {
       <div class="card form">
         <label class="lbl" for="name">שם פרטי של הנבדק/ת</label>
         <input id="name" type="text" maxlength="30" autocomplete="off" placeholder="שם פרטי" value="${esc(settings.lastName || '')}">
-        <div class="lbl">מין (קובע את לשון ההוראות ואת הנורמות)</div>
+        <div class="lbl">מין (קובע את לשון ההוראות)</div>
         <div class="seg" id="gender">
           <button data-g="m" class="${settings.gender !== 'f' ? 'on' : ''}">בן (תראה לי)</button>
           <button data-g="f" class="${settings.gender === 'f' ? 'on' : ''}">בת (תראי לי)</button>
         </div>
-        <label class="lbl" for="birth">תאריך לידה (להשוואה לנורמות, לא חובה)</label>
-        <input id="birth" type="date" max="${new Date().toISOString().slice(0, 10)}">
       </div>
       <div class="ages">
         <button class="age" data-age="1-2"><span class="big">1–2</span><span>שנים</span><small>12–24 חודשים</small></button>
@@ -224,12 +232,12 @@ function home() {
     const name = $('#name').value.trim();
     if (!name) { $('#name').focus(); $('#name').classList.add('bad'); toast('יש להזין שם פרטי'); return; }
     settings.lastName = name; saveSettings();
-    plan(b.dataset.age, name, $('#birth').value || null);
+    plan(b.dataset.age, name);
   });
 }
 
 // choose categories (and words) for this test
-function plan(age, name, birth) {
+function plan(age, name) {
   const A = AGES[age];
   const sel = {};
   A.categories.forEach(c => { sel[c.id] = c.kind === 'drag' ? c.tasks.slice() : c.words.filter(hasPic); });
@@ -294,7 +302,7 @@ function plan(age, name, birth) {
       const gender = settings.gender === 'f' ? 'f' : 'm';
       const items = buildItems(age, selection, gender);
       if (!items.length) { toast('לא נבחרו פריטים'); return; }
-      session = { id: Date.now(), name, gender, age, birth, start: Date.now(), items, idx: 0, answers: {}, manual: {} };
+      session = { id: Date.now(), name, gender, age, start: Date.now(), items, idx: 0, answers: {}, manual: {} };
       saveSession();
       run();
     };
@@ -593,14 +601,14 @@ function resultsText(s) {
   return L.join('\n');
 }
 
-function results(s) {
+function results(s, fromHistory = false) {
   const cats = summarize(s);
   const ok = cats.reduce((n, c) => n + c.ok.length, 0), bad = cats.reduce((n, c) => n + c.bad.length, 0);
   const pct = ok + bad ? Math.round(ok / (ok + bad) * 100) : 0;
   const list = (cls, title, arr) => arr.length ? `<div class="rrow ${cls}"><b>${title}</b> ${arr.map(esc).join(', ')}</div>` : '';
   app().innerHTML = `
     <section class="screen results">
-      <div class="topline noprint"><button class="back" id="home">→ לדף הבית</button></div>
+      <div class="topline noprint"><button class="back" id="home">${fromHistory ? '→ חזרה' : '→ לדף הבית'}</button></div>
       <h2>${esc(s.name)} · ${AGES[s.age].title}</h2>
       <p class="sub">${dateStr(s.start)} · שאלון אוצר מילים (הבנה)</p>
       <div class="score"><span class="num">${ok}/${ok + bad}</span><span>הצליח (${pct}%)</span></div>
@@ -609,7 +617,6 @@ function results(s) {
         ${NATIVE ? '' : '<button class="chip" id="print">🖨️ הדפסה / PDF</button>'}
         ${navigator.share || (NATIVE && NATIVE.Share) ? '<button class="chip" id="share">📤 שיתוף</button>' : ''}
       </div>
-      <div id="norms"></div>
       ${cats.filter(c => c.ok.length + c.bad.length + c.skip.length).map(c => `
         <div class="rcat">
           <h3>${esc(c.name)} <span class="count">${c.ok.length}/${c.ok.length + c.bad.length}</span></h3>
@@ -625,8 +632,7 @@ function results(s) {
           <div class="mwords">${c.notTested.map((w, i) => { const m = (s.manual[c.id] || {})[w]; return `<button class="mw ${m || ''}" data-i="${i}">${m === 'ok' ? '✔ ' : m === 'bad' ? '✘ ' : ''}${esc(w)}</button>`; }).join('')}</div>
         </div>`).join('')}
     </section>`;
-  $('#home').onclick = home;
-  normsSection(s);
+  $('#home').onclick = fromHistory ? history : home;
   if ($('#print')) $('#print').onclick = () => window.print();
   $('#copy').onclick = async () => {
     try { await copyText(resultsText(s)); toast('הסיכום הועתק'); } catch { toast('ההעתקה נכשלה'); }
@@ -645,7 +651,6 @@ function results(s) {
       b.className = 'mw ' + (m[w] || '');
       b.textContent = (m[w] === 'ok' ? '✔ ' : m[w] === 'bad' ? '✘ ' : '') + w;
       keep(s);
-      normsSection(s);
     });
   });
 }
@@ -654,70 +659,6 @@ function keep(s) {
   const hist = load(K_HISTORY, []);
   const i = hist.findIndex(h => h.id === s.id);
   if (i >= 0) { hist[i] = s; save(K_HISTORY, hist); }
-}
-
-// ---------- comparison with the age norms ----------
-// Comprehension (ages 1-2): the norms count words understood out of the whole questionnaire list.
-// The app tests only part of the list, so the count is projected: success rate x words in the list.
-function comprehension(s) {
-  const cats = summarize(s);
-  const words = new Map();
-  s.items.forEach((it, i) => {
-    const a = s.answers[i];
-    if (it.t !== 'point' || !a || a.res === 'skip') return;
-    words.set(it.w, (words.get(it.w) ?? true) && a.res === 'ok');
-  });
-  let tried = words.size, ok = [...words.values()].filter(Boolean).length;
-  for (const c of cats) for (const w of c.notTested) {
-    const m = (s.manual[c.id] || {})[w];
-    if (m) { tried++; if (m === 'ok') ok++; }
-  }
-  const A = AGES[s.age];
-  const listSize = A.categories.reduce((n, c) => n + (c.words ? c.words.length : 0), 0)
-    + Object.values(A.notPictured).reduce((n, w) => n + w.split(',').length, 0);
-  return { ok, tried, listSize, projected: tried ? Math.round(ok / tried * listSize) : 0 };
-}
-
-function normsSection(s) {
-  const el = $('#norms');
-  if (!el) return;
-  const months = s.months ?? (s.birth ? monthsBetween(s.birth, s.start) : null);
-  const wg = s.age === '1-2';
-  const bandHtml = (v, table) => {
-    const r = rowFor(table, months);
-    const b = band(v, r.q);
-    return `<div><span class="band b${b.band}">${b.text}</span></div>
-      <div class="qrow">${['10', '25', '50', '75', '90'].map((p, i) => `<span>אחוזון ${p}: <b>${Math.round(r.q[i])}</b></span>`).join('')}</div>
-      ${r.clamped ? `<div class="warn">הגיל מחוץ לטווח הטבלה — הושווה לגיל ${r.age} חודשים</div>` : ''}`;
-  };
-  let comp = '';
-  if (months != null && wg) {
-    const c = comprehension(s);
-    comp = c.tried < 20
-      ? `<div class="nbox"><h4>הבנת מילים</h4><p class="fine">נבדקו ${c.tried} מילים בלבד — מעט מדי להשוואה לנורמות ההבנה (נדרשות 20 לפחות).</p></div>`
-      : `<div class="nbox">
-          <h4>הבנת מילים (נורמות MB-CDI-WG, הבנה)</h4>
-          <p>הבין/ה ${c.ok} מתוך ${c.tried} מילים שנבדקו (${Math.round(c.ok / c.tried * 100)}%). הערכה לכל השאלון (${c.listSize} מילים): <b>כ-${c.projected} מילים</b></p>
-          ${bandHtml(c.projected, NORMS.wgComprehension)}
-          <p class="fine">ההערכה מניחה שהמילים שנבדקו מייצגות את כל השאלון. בפועל נבדקו בעיקר מילים מוחשיות שקל לצייר, ולכן ייתכן שההערכה גבוהה מעט. בלי הערכה, לפי המילים שנבדקו בלבד: לפחות ${c.ok} מילים — ${band(c.ok, rowFor(NORMS.wgComprehension, months).q).text}.</p>
-        </div>`;
-  }
-  const prodTable = wg ? NORMS.wgProduction[s.gender === 'f' ? 'f' : 'm'] : NORMS.wsProduction;
-  const prod = months == null ? '' : `<div class="nbox">
-      <h4>מילים שהילד/ה אומר/ת (נורמות ${wg ? `MB-CDI-WG, הבעה, ${s.gender === 'f' ? 'בנות' : 'בנים'}` : 'MB-CDI-WS, הבעה'})</h4>
-      <label class="nin">מספר המילים שסומנו "מבין ואומר" בשאלון להורים: <input id="says" type="number" min="0" max="700" inputmode="numeric" value="${s.says ?? ''}"></label>
-      ${s.says != null ? bandHtml(+s.says, prodTable) : `<p class="fine">${wg ? '' : 'לגיל 2–3 יש נורמות להבעה בלבד, ולכן ההבנה שנבדקה כאן לא מושווית לנורמות. '}אפשר להזין את מספר המילים שהילד/ה אומר/ת לפי השאלון להורים.</p>`}
-    </div>`;
-  el.innerHTML = `<div class="rcat norms">
-      <h3>השוואה לנורמות לגיל</h3>
-      <label class="nin">גיל בחודשים: <input id="months" type="number" min="8" max="48" inputmode="numeric" value="${months ?? ''}"></label>
-      ${months == null ? '<p class="fine">יש להזין גיל בחודשים (או תאריך לידה במסך הפתיחה) כדי להשוות לנורמות.</p>' : ''}
-      ${comp}${prod}
-      <p class="fine">הנורמות מבוססות על דיווח הורים בשאלון, וכאן הילד/ה נבדק/ת ישירות על חלק מהמילים. ההשוואה היא נתון משלים בלבד ואינה אבחנה.</p>
-    </div>`;
-  $('#months').onchange = e => { const v = e.target.value; s.months = v === '' ? null : +v; keep(s); normsSection(s); };
-  const says = $('#says');
-  if (says) says.onchange = e => { const v = e.target.value; s.says = v === '' ? null : +v; keep(s); normsSection(s); };
 }
 
 function history() {
@@ -734,7 +675,7 @@ function history() {
       </div>
     </section>`;
   $('#home').onclick = home;
-  document.querySelectorAll('.hopen').forEach(b => b.onclick = () => results(hist[+b.dataset.i]));
+  document.querySelectorAll('.hopen').forEach(b => b.onclick = () => results(hist[+b.dataset.i], true));
   document.querySelectorAll('.hdel').forEach(b => b.onclick = () => {
     const h = hist[+b.dataset.i];
     if (!confirm(`למחוק את הבדיקה של ${h.name} מ-${dateStr(h.start)}?`)) return;

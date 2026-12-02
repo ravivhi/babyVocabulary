@@ -2,7 +2,7 @@
 
 A clinic tool for a speech clinician: the toddler points at one of 3 pictures ("תראה לי מטוס") or drags
 objects in a scene ("שים את הדובי על השולחן"). Words follow the Hebrew MB-CDI parent questionnaires
-(HCDI-WG ages 1–2, HCDI-WS ages 2–3). Results are shown by category and compared with age norms.
+(HCDI-WG ages 1–2, HCDI-WS ages 2–3). Results are shown by category. The age-norms comparison was removed (owner's request 2026-12-02) — do not bring it back.
 
 Android app only (owner's choice 2026-11-29): a native Capacitor app in `android/` with the web files bundled inside.
 The web version at ravivh.com/babyVocabulary was taken down (pages.yml deleted, GitHub Pages turned off) — do not re-publish it
@@ -11,7 +11,6 @@ unless the owner asks. The files still run in a browser for the tests (`tests/e2
 ## Layout
 - `index.html`, `css/app.css`, `js/app.js` — vanilla ES-module PWA, RTL Hebrew, no build step.
 - `js/data.js` — pictures (PICS), confusable groups, word lists per age (AGES), drag scenes/tasks.
-- `js/norms.js` — percentile tables (WG comprehension, WG production by gender, WS production).
 - `js/pics.js` — picture rendering (Noto Color Emoji PNGs in `img/emoji/`, a few inline SVGs, clinician photos).
 - `sw.js` — cache-first service worker.
 - `tools/fetch-emoji.mjs` — downloads any emoji used in data.js that is missing from `img/emoji/`.
@@ -44,7 +43,7 @@ unless the owner asks. The files still run in a browser for the tests (`tests/e2
     as babyVocabulary-vN.apk/.aab, git-ignored). android/local.properties (sdk.dir) is local, not committed.
   - npm uses the public registry through the project `.npmrc` (the global registry is the company Artifactory).
   - Native plugins: @capacitor-community/text-to-speech (the WebView has no speechSynthesis), @capacitor/share,
-    @capacitor/clipboard, @capacitor/app (Back: from any screen to home, on home it closes the app). app.js uses them
+    @capacitor/clipboard, @capacitor/app (Back = the screen's own "→ חזרה" button, during a test → home; on home the first Back only shows a hint, a second within 2 s closes the app — owner: Back must not exit by accident). app.js uses them
     through `NATIVE`; the e2e "native app" part fakes the bridge to test these paths.
   - Icons: `cd tests && node make-icons.mjs` draws the web icons and the Android launcher/round/adaptive/splash images.
 - Layout must work on phones (portrait + landscape) and tablets — the `devices` part of e2e.mjs checks it.

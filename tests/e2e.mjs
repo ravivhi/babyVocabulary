@@ -69,13 +69,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const text = (page, sel) => page.$eval(sel, e => e.innerText);
 const session = page => page.evaluate(() => JSON.parse(localStorage.getItem('babyvocab-current')));
 
-async function startTest(page, { name = 'נועה', gender = 'f', age = '1-2', birth = null, cats = ['vehicles'], shuffle = false }) {
+async function startTest(page, { name = 'נועה', gender = 'f', age = '1-2', cats = ['vehicles'], shuffle = false }) {
   await page.goto(URL0, { waitUntil: 'networkidle0' });
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL0, { waitUntil: 'networkidle0' });
   await page.$eval('#name', (e, v) => { e.value = v; }, name);
   await page.click(`#gender [data-g="${gender}"]`);
-  if (birth) await page.$eval('#birth', (e, v) => { e.value = v; }, birth);
   await page.click(`.age[data-age="${age}"]`);
   await page.waitForSelector('.plan');
   if (!shuffle) { const on = await page.$eval('#shuf', e => e.checked); if (on) await page.click('#shuf'); }
@@ -85,7 +84,7 @@ async function startTest(page, { name = 'נועה', gender = 'f', age = '1-2', b
   await sleep(300); if (process.env.DBG) { console.log(errors, await page.evaluate(() => document.body.innerText.slice(0, 300))); }
 }
 
-// ---------- 1. pointing test, results, norms ----------
+// ---------- 1. pointing test, results ----------
 console.log('pointing');
 {
   const page = await newPage();
@@ -94,8 +93,8 @@ console.log('pointing');
   await page.click('.age[data-age="1-2"]');
   check(!(await page.$('.plan')), 'cannot start without a name');
 
-  const birth = new Date(); birth.setMonth(birth.getMonth() - 18); birth.setDate(birth.getDate() - 3);
-  await startTest(page, { birth: birth.toISOString().slice(0, 10), cats: ['vehicles', 'animals', 'adjectives'] });
+  check(!(await page.$('#birth')), 'no birth date field (norms removed)');
+  await startTest(page, { cats: ['vehicles', 'animals', 'adjectives'] });
   await page.waitForSelector('.brk');
   await page.screenshot({ path: path.join(shots, 'break.png') });
   check((await text(page, '.brkcard h2')).includes('בעלי חיים'), 'first a break screen with the category name');
@@ -145,16 +144,14 @@ console.log('pointing');
   const body = await text(page, '.results');
   check(/✔ הצליח:/.test(body) && /✘ לא הצליח:.*\(בחר: /.test(body), 'results list successes and failures with what was chosen');
   check(body.includes('כלי תחבורה') && body.includes('בעלי חיים'), 'results grouped by category');
-  check(body.includes('השוואה לנורמות') && /אחוזון/.test(body) && (await page.$eval('#months', e => e.value)) === '18', 'norms: age 18 months from the birth date, a percentile band');
+  check(!body.includes('נורמות') && !/אחוזון/.test(body) && !(await page.$('#months')), 'no norms section in the results');
   check(body.includes('לא נבדקו באפליקציה') && body.includes('מילות שאלה'), 'words without pictures are listed for hand marking');
-  // manual marking + production norms input
+  // manual marking
   await page.click('.rcat.manual .mw');
   check((await page.$eval('.rcat.manual .mw', e => e.className)).includes('ok'), 'manual mark ✔');
-  await page.$eval('#says', e => { e.value = '80'; e.dispatchEvent(new Event('change')); });
-  check((await text(page, '#norms')).includes('בין אחוזון 25 לאחוזון 50'), 'girls 18 months, says 80 words: between 25th and 50th');
   await page.screenshot({ path: path.join(shots, 'results.png'), fullPage: true });
   const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('babyvocab-history')));
-  check(hist.length === 1 && hist[0].says === 80 && Object.keys(hist[0].manual).length === 1, 'history keeps the test, manual marks and the number of words said');
+  check(hist.length === 1 && Object.keys(hist[0].manual).length === 1, 'history keeps the test and the manual marks');
   await page.close();
 }
 
@@ -240,8 +237,21 @@ for (const [name, w, h, mobile] of DEVICES) {
   await page.screenshot({ path: path.join(shots, `${name}-drag.png`) });
   check(await inView(page, '.scene', 100) && await inView(page, '.titem', 40), `${name}: drag scene and items fit on screen`);
   check(await noSideways(page), `${name}: no sideways scrolling (drag)`);
+  await page.click('#cbEnd'); await page.waitForSelector('.results'); await sleep(200);
+  await page.screenshot({ path: path.join(shots, `${name}-results.png`) });
+  check(await noSideways(page), `${name}: no sideways scrolling (results)`);
   await page.goto(URL0, { waitUntil: 'networkidle0' });
+  await page.screenshot({ path: path.join(shots, `${name}-home.png`) });
   check(await noSideways(page), `${name}: no sideways scrolling (home)`);
+  await page.click('#history'); await page.waitForSelector('.hopen');
+  check(await noSideways(page), `${name}: no sideways scrolling (history)`);
+  await page.$eval('#home', e => e.click()); await page.$eval('#photos', e => e.click());
+  await page.waitForSelector('.screen.photos');
+  await sleep(300);
+  check(await noSideways(page), `${name}: no sideways scrolling (photos)`);
+  await page.click('#home'); await page.$eval('#name', e => { e.value = 'דנה'; }); await page.click('.age[data-age="1-2"]'); await page.waitForSelector('.plan');
+  await page.screenshot({ path: path.join(shots, `${name}-plan.png`) });
+  check(await noSideways(page), `${name}: no sideways scrolling (plan)`);
   await page.close();
 }
 
@@ -280,9 +290,27 @@ console.log('native app');
   calls = await page.evaluate(() => window.__calls);
   check(calls.some(c => c[0] === 'copy' && c[1].string.includes('נועה')) && calls.some(c => c[0] === 'share' && c[1].text.includes('נועה')), 'native: copy and share send the results');
   await page.evaluate(() => window.__back()); await sleep(200);
+  check(!!(await page.$('.screen.home')), 'native: Back on the results goes home');
+  // history -> results -> Back -> history -> Back -> home
+  await page.click('#history'); await page.waitForSelector('.hopen'); await page.click('.hopen'); await page.waitForSelector('.results');
+  await page.evaluate(() => window.__back()); await sleep(200);
+  check(!!(await page.$('.screen.history')), 'native: Back on results opened from the history goes back to the history');
+  await page.evaluate(() => window.__back()); await sleep(200);
+  check(!!(await page.$('.screen.home')), 'native: Back on the history goes home');
+  // photos and plan screens go back home
+  await page.click('#photos'); await sleep(300);
+  await page.evaluate(() => window.__back()); await sleep(200);
+  check(!!(await page.$('.screen.home')), 'native: Back on the photos screen goes home');
+  await page.click('.age[data-age="2-3"]'); await page.waitForSelector('.plan');
+  await page.evaluate(() => window.__back()); await sleep(200);
+  check(!!(await page.$('.screen.home')), 'native: Back on the plan screen goes home');
+  // home: the first Back does not close the app, a second one within 2 s does
   await page.evaluate(() => window.__back()); await sleep(200);
   calls = await page.evaluate(() => window.__calls);
-  check(calls.some(c => c[0] === 'exit'), 'native: Back on the home screen closes the app');
+  check(!calls.some(c => c[0] === 'exit') && !!(await page.$('.toast')) && !!(await page.$('.screen.home')), 'native: one Back on the home screen does not close the app');
+  await page.evaluate(() => window.__back()); await sleep(200);
+  calls = await page.evaluate(() => window.__calls);
+  check(calls.some(c => c[0] === 'exit'), 'native: a second Back on the home screen closes the app');
   await page.close();
 }
 

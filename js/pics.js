@@ -62,9 +62,10 @@ const DRAW = {
 const drawSvg = (name, k) => `<svg viewBox="0 0 100 100" aria-hidden="true">${['tree', 'pole'].includes(name)
   ? '<rect x="0" y="96" width="100" height="4" fill="#cdb48f"/>' : ''}${DRAW[name](k)}</svg>`;
 
-// HTML for one picture spec: { photo } | { img } | { draw, k } | { svg } | { e, scale, sx, sy, n }
+// HTML for one picture spec: { photo } | { img } | { draw, k } | { svg } | { e, scale, sx, sy, n } | { ex }
 export function picHtml(spec) {
   if (!spec) return '<div class="nopic">?</div>';
+  if (spec.ex) return picHtml(spec.ex[0].pic);   // a contrast word: its first example
   if (spec.photo) return `<img class="photo" src="${spec.photo}" alt="" draggable="false">`;
   if (spec.img) return `<img class="pict" src="img/${spec.img}" alt="" draggable="false">`;
   if (spec.draw) return `<div class="svgpic drawpic">${drawSvg(spec.draw, spec.k)}</div>`;
